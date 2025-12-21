@@ -1,20 +1,19 @@
-import pika
 import json
 from datetime import datetime
+
+import pika
 
 from app.db.redis import redis_client
 from app.db.qdrant import qdrant, COLLECTION_NAME
 from app.db.mongo import events_collection
 from app.utils.vectorizer import text_to_vector
+from app.mq.rabbit import get_connection_parameters, RABBITMQ_QUEUE
 
-
-# Подключение к RabbitMQ
-connection = pika.BlockingConnection(
-    pika.ConnectionParameters(host="localhost")
-)
+# Подключаемся к RabbitMQ с параметрами из .env
+connection = pika.BlockingConnection(get_connection_parameters())
 channel = connection.channel()
 
-channel.queue_declare(queue="ticket_created")
+channel.queue_declare(queue=RABBITMQ_QUEUE)
 
 
 def callback(ch, method, properties, body):
@@ -24,20 +23,16 @@ def callback(ch, method, properties, body):
     title = event["title"]
     description = event["description"]
 
-    # Простейшая логика приоритета
     priority = len(description)
 
-    # Добавляем тикет в Redis очередь
     redis_client.zadd(
         "queue:active",
         {str(ticket_id): priority}
     )
 
-    # Векторизация текста
     text = f"{title} {description}"
     vector = text_to_vector(text)
 
-    # Индексация в Qdrant
     qdrant.upsert(
         collection_name=COLLECTION_NAME,
         points=[
@@ -52,7 +47,6 @@ def callback(ch, method, properties, body):
         ]
     )
 
-    # ЛОГ СОБЫТИЯ В MongoDB 
     events_collection.insert_one({
         "ticket_id": ticket_id,
         "event": "ticket_processed",
@@ -66,7 +60,7 @@ def callback(ch, method, properties, body):
 
 
 channel.basic_consume(
-    queue="ticket_created",
+    queue=RABBITMQ_QUEUE,
     on_message_callback=callback,
     auto_ack=True
 )

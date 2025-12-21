@@ -20,7 +20,7 @@ def serve_ui():
 @app.on_event("startup")
 def startup():
     init_db()
-    init_qdrant()
+    # init_qdrant()
 
 app.include_router(tickets_router)
 

@@ -4,12 +4,14 @@ from app.db.postgres import SessionLocal
 from app.db.models import Ticket
 from app.api.schemas import TicketCreate
 from app.db.redis import redis_client
-from app.mq.rabbit import get_channel
+from app.mq.rabbit import get_channel, RABBITMQ_QUEUE
 import json
 from app.db.qdrant import qdrant, COLLECTION_NAME
 from app.utils.vectorizer import text_to_vector
 from qdrant_client.http import models
 from app.api.schemas import TicketOut
+from app.db.mongo import events_collection
+from app.db.neo4j import driver
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -34,7 +36,7 @@ def create_ticket(ticket: TicketCreate):
     channel = get_channel()
     channel.basic_publish(
         exchange="",
-        routing_key="ticket_created",
+        routing_key=RABBITMQ_QUEUE,
         body=json.dumps({
             "ticket_id": new_ticket.id,
             "title": new_ticket.title,
@@ -82,9 +84,6 @@ def get_ticket_position(ticket_id: int):
 
     return {"ticket_id": ticket_id, "position": rank + 1}
 
-from app.db.neo4j import driver
-
-
 @router.get("/{ticket_id}/similar")
 def similar_tickets(ticket_id: int):
     db = SessionLocal()
@@ -130,3 +129,35 @@ def similar_tickets(ticket_id: int):
             })
 
     return {"similar": similar}
+
+
+@router.get("/{ticket_id}/events")
+def ticket_events(ticket_id: int):
+    events = []
+    cursor = events_collection.find({"ticket_id": ticket_id}).sort("timestamp", -1)
+    for doc in cursor:
+        events.append({
+            "ticket_id": doc.get("ticket_id"),
+            "event": doc.get("event"),
+            "priority": doc.get("priority"),
+            "timestamp": doc.get("timestamp").isoformat() if doc.get("timestamp") else None,
+        })
+    return {"events": events}
+
+
+@router.get("/{ticket_id}/graph")
+def ticket_graph(ticket_id: int):
+    """
+    Возвращает связанные тикеты из Neo4j (ребра SIMILAR).
+    """
+    with driver.session() as session:
+        result = session.run(
+            """
+            MATCH (t:Ticket {id: $id})-[:SIMILAR]->(other:Ticket)
+            RETURN other.id AS id
+            """,
+            id=ticket_id,
+        )
+        neighbors = [record["id"] for record in result]
+
+    return {"ticket_id": ticket_id, "similar_ids": neighbors}

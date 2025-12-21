@@ -1,184 +1,104 @@
-# Smart Queue 
+# Smart Queue
 
-Упрощённая система обработки тикетов (заявок), которая демонстрирует совместное использование нескольких типов баз данных и брокера сообщений.
+Очередь задач (тикетов) с API на FastAPI, обработчиком событий в фоне и несколькими сервисами хранения: Postgres, Redis, MongoDB, Qdrant и Neo4j. Коммуникация между API и воркером идет через RabbitMQ.
 
-## Идея проекта
+## Идея
+- API принимает тикеты, сохраняет их в Postgres и кладет в очередь RabbitMQ.
+- Воркер забирает события из очереди, рассчитывает приоритет, пишет в Redis (активная очередь), индексирует в Qdrant, логирует события в MongoDB и создает связи похожести в Neo4j.
+- Клиент может получать тикет, позицию в очереди и похожие тикеты.
 
-Проект моделирует сценарий службы поддержки:
+## Технологии
+- FastAPI + Uvicorn
+- SQLAlchemy + PostgreSQL
+- Redis (sorted sets) для очереди
+- RabbitMQ для обмена событиями
+- Qdrant для поиска похожих тикетов
+- MongoDB для логов событий
+- Neo4j для графа похожести
+- python-dotenv для конфигурации через `.env`
 
-* пользователи создают тикеты;
-* тикеты попадают в очередь;
-* воркер асинхронно обрабатывает их;
-* система умеет находить похожие тикеты по смыслу.
-
----
-
-## 🏗 Архитектура
-
+## Архитектура
 ```
-Client (Swagger / HTTP)
-        │
-        ▼
-FastAPI (API слой)
-        │
-        ├── PostgreSQL — хранение тикетов
-        ├── Redis — очередь и кэш
-        ├── RabbitMQ — события обработки
-        └── Qdrant — векторный поиск похожих тикетов
-                     ▲
-                     │
-                Worker (background)
-```
-
----
-
-## 🧠 Используемые технологии
-
-| Компонент          | Назначение                             |
-| ------------------ | -------------------------------------- |
-| **FastAPI**        | HTTP API и Swagger UI                  |
-| **PostgreSQL**     | Основная реляционная БД                |
-| **Redis**          | Очередь активных тикетов и кэш         |
-| **RabbitMQ**       | Брокер сообщений                       |
-| **Qdrant**         | Векторная БД для семантического поиска |
-| **SQLAlchemy**     | ORM                                    |
-| **Docker Compose** | Поднятие инфраструктуры                |
-
----
-
-## 📂 Структура проекта
-
-```
-smart_queue/
-├── app/
-│   ├── api/
-│   │   ├── main.py        # Точка входа FastAPI
-│   │   └── tickets.py     # Эндпоинты тикетов
-│   ├── db/
-│   │   ├── postgres.py    # PostgreSQL
-│   │   ├── redis.py       # Redis
-│   │   └── qdrant.py      # Qdrant
-│   ├── models/
-│   │   └── ticket.py      # SQLAlchemy модель
-│   ├── worker/
-│   │   └── worker.py      # Асинхронный воркер
-│   └── utils/
-│       └── embeddings.py  # Простейшая векторизация текста
-├── docker-compose.yml
-├── requirements.txt
-└── README.md
+Client (HTTP/Swagger)
+        |
+        v
+FastAPI (app/api)
+        |
+        +--> PostgreSQL (tickets)
+        +--> Redis (active queue cache)
+        +--> RabbitMQ (ticket_created events)
+                |
+                v
+             Worker (app/worker)
+                +--> Qdrant (vector search)
+                +--> MongoDB (event log)
+                +--> Neo4j (similarity graph)
 ```
 
----
-
-## 🚀 Запуск проекта
-
-### 1️⃣ Поднять инфраструктуру
-
-```bash
-docker compose up -d
+## Структура
+```
+app/
+  api/
+    main.py        # запуск FastAPI, init_db/init_qdrant
+    tickets.py     # эндпоинты тикетов
+    schemas.py     # Pydantic-схемы
+  db/
+    postgres.py    # Postgres (SQLAlchemy engine/session)
+    models.py      # модели Ticket
+    redis.py       # Redis client
+    mongo.py       # MongoDB client
+    qdrant.py      # Qdrant client/config
+    neo4j.py       # Neo4j driver
+    init_db.py     # создание таблиц
+    init_qdrant.py # создание коллекции Qdrant
+  mq/
+    rabbit.py      # подключение к RabbitMQ
+  worker/
+    worker.py      # фоновый потребитель очереди
+  utils/
+    vectorizer.py  # преобразование текста в вектор
+scripts/
+  run_api.py       # запуск uvicorn app.api.main:app
+  check_services.py# проверка доступности сервисов через .env
+.env.example       # пример настроек
 ```
 
-Поднимаются:
+## Конфигурация
+Создайте `.env` на основе `.env.example`. Для удаленных сервисов уже проставлены хосты `zorin.space`. Важные переменные:
+- `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_PASSWORD`
+- `MONGO_HOST`, `MONGO_PORT`, `MONGO_DB`, `MONGO_USER`, `MONGO_PASSWORD`, `MONGO_AUTH_SOURCE`
+- `QDRANT_HOST`, `QDRANT_PORT`, `QDRANT_COLLECTION`, `QDRANT_VECTOR_SIZE`, `QDRANT_API_KEY`
+- `NEO4J_HOST`, `NEO4J_PORT`, `NEO4J_USER`, `NEO4J_PASSWORD`
+- `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_QUEUE`
 
-* PostgreSQL
-* Redis
-* RabbitMQ
-* Qdrant
+Если Qdrant временно недоступен, можно закомментировать вызов `init_qdrant()` в `app/api/main.py` или обернуть его в try/except, чтобы API стартовал.
 
----
-
-### 2️⃣ Установить зависимости
-
-```bash
+## Запуск
+1) Установка зависимостей:
+```
 python -m venv venv
 venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r app/requirements.txt
 ```
-
----
-
-### 3️⃣ Запустить API
-
-```bash
-uvicorn app.api.main:app --reload
+2) Проверка сервисов по `.env` (опционально):
 ```
-
-Swagger будет доступен по адресу:
-
+python scripts/check_services.py
 ```
-http://localhost:8000/docs
+3) Запуск API:
 ```
-
----
-
-### 4️⃣ Запустить воркер
-
-В отдельном терминале:
-
-```bash
+python scripts/run_api.py
+```
+Swagger: http://127.0.0.1:8000/docs
+UI: http://localhost:8000/
+4) Запуск воркера:
+```
 python -m app.worker.worker
 ```
 
----
+## Эндпоинты
+- `POST /tickets/` — создать тикет (title, description); сохраняет в Postgres, публикует событие в RabbitMQ.
+- `GET /tickets/{ticket_id}` — получить тикет; сначала ищет в Redis, затем в Postgres.
+- `GET /tickets/{ticket_id}/position` — позиция тикета в очереди (Redis sorted set).
+- `GET /tickets/{ticket_id}/similar` — похожие тикеты через Qdrant; создает связи в Neo4j.
 
-## 🔌 Основные API эндпоинты
-
-### ➕ Создать тикет
-
-`POST /tickets/`
-
-Параметры:
-
-* `title`
-* `description`
-
-Тикет сохраняется в PostgreSQL и добавляется в очередь Redis.
-
----
-
-### 📄 Получить тикет
-
-`GET /tickets/{ticket_id}`
-
-Используется Redis-кэш (если доступен), иначе PostgreSQL.
-
----
-
-### 📊 Позиция тикета в очереди
-
-`GET /tickets/{ticket_id}/position`
-
-Возвращает позицию тикета в Redis Sorted Set.
-
----
-
-### 🔍 Похожие тикеты
-
-`GET /tickets/{ticket_id}/similar`
-
-Использует Qdrant для поиска тикетов с похожим смыслом описания.
-
----
-
-## 🧵 Асинхронная обработка
-
-После создания тикета:
-
-1. API отправляет событие в RabbitMQ
-2. Worker получает сообщение
-3. Генерирует вектор текста
-4. Индексирует тикет в Qdrant
-5. Присваивает приоритет
-
----
-
-## 🎓 Учебная ценность проекта
-
-Проект демонстрирует:
-
-* работу с несколькими типами БД
-* асинхронную архитектуру
-* очереди и брокеры сообщений
-* кэширование
-* основы семантического поиска

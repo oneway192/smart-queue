@@ -1,67 +1,58 @@
 <!DOCTYPE html>
 <html lang="ru">
-
 <head>
     <meta charset="UTF-8">
     <title>Smart Queue UI</title>
     <style>
-        body {
-            font-family: Arial, sans-serif;
-            max-width: 900px;
-            margin: auto;
-            padding: 20px;
-        }
-
-        h2 {
-            margin-top: 40px;
-        }
-
-        input,
-        textarea,
-        button {
-            width: 100%;
-            margin: 5px 0;
-            padding: 8px;
-        }
-
-        button {
-            cursor: pointer;
-        }
-
-        pre {
-            background: #f4f4f4;
-            padding: 10px;
-            overflow-x: auto;
-        }
+        body { font-family: Arial, sans-serif; max-width: 960px; margin: auto; padding: 24px; }
+        h2 { margin-top: 32px; }
+        input, textarea, button { width: 100%; margin: 6px 0; padding: 10px; }
+        button { cursor: pointer; }
+        pre { background: #f4f4f4; padding: 12px; overflow-x: auto; }
+        section { border: 1px solid #ddd; padding: 16px; border-radius: 8px; margin-bottom: 16px; }
     </style>
 </head>
-
 <body>
+    <h1>Smart Queue Web UI</h1>
 
-    <h1>Smart Queue — Web UI</h1>
+    <section>
+        <h2>Создать тикет</h2>
+        <input id="title" placeholder="Title">
+        <textarea id="description" placeholder="Description"></textarea>
+        <button onclick="createTicket()">Создать</button>
+    </section>
 
-    <!-- CREATE TICKET -->
-    <h2>➕ Создать тикет</h2>
-    <input id="title" placeholder="Title">
-    <textarea id="description" placeholder="Description"></textarea>
-    <button onclick="createTicket()">Создать</button>
+    <section>
+        <h2>Получить тикет</h2>
+        <input id="getId" placeholder="Ticket ID">
+        <button onclick="getTicket()">Получить</button>
+    </section>
 
-    <!-- GET TICKET -->
-    <h2>📄 Получить тикет</h2>
-    <input id="getId" placeholder="Ticket ID">
-    <button onclick="getTicket()">Получить</button>
+    <section>
+        <h2>Позиция в очереди (Redis)</h2>
+        <input id="posId" placeholder="Ticket ID">
+        <button onclick="getPosition()">Узнать позицию</button>
+    </section>
 
-    <!-- POSITION -->
-    <h2>📊 Позиция в очереди</h2>
-    <input id="posId" placeholder="Ticket ID">
-    <button onclick="getPosition()">Показать</button>
+    <section>
+        <h2>Похожие тикеты (Qdrant/Neo4j)</h2>
+        <input id="simId" placeholder="Ticket ID">
+        <button onclick="getSimilar()">Найти похожие</button>
+    </section>
 
-    <!-- SIMILAR -->
-    <h2>🔍 Похожие тикеты</h2>
-    <input id="simId" placeholder="Ticket ID">
-    <button onclick="getSimilar()">Найти похожие</button>
+    <section>
+        <h2>События тикета (MongoDB)</h2>
+        <input id="eventsId" placeholder="Ticket ID">
+        <button onclick="getEvents()">Получить события</button>
+    </section>
 
-    <h2>📤 Ответ сервера</h2>
+    <section>
+        <h2>Связи похожести (Neo4j)</h2>
+        <input id="graphId" placeholder="Ticket ID">
+        <button onclick="getGraph()">Получить связи</button>
+    </section>
+
+    <h2>Ответ</h2>
     <pre id="output"></pre>
 
     <script>
@@ -82,13 +73,11 @@
         async function createTicket() {
             const title = document.getElementById("title").value;
             const description = document.getElementById("description").value;
-
             const res = await fetch(`${API}/tickets/`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ title, description })
             });
-
             show(await res.json());
             clearInputs("title", "description");
         }
@@ -113,8 +102,20 @@
             show(await res.json());
             clearInputs("simId");
         }
+
+        async function getEvents() {
+            const id = document.getElementById("eventsId").value;
+            const res = await fetch(`${API}/tickets/${id}/events`);
+            show(await res.json());
+            clearInputs("eventsId");
+        }
+
+        async function getGraph() {
+            const id = document.getElementById("graphId").value;
+            const res = await fetch(`${API}/tickets/${id}/graph`);
+            show(await res.json());
+            clearInputs("graphId");
+        }
     </script>
-
 </body>
-
 </html>
