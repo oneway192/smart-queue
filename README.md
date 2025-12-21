@@ -1,22 +1,184 @@
-# Smart Queue (Multi-DB Microproject)
+# Smart Queue 
 
-University microproject demonstrating a smart ticket queue using multiple databases.
+Упрощённая система обработки тикетов (заявок), которая демонстрирует совместное использование нескольких типов баз данных и брокера сообщений.
 
-## Stack
-- PostgreSQL — ticket storage
-- Redis — priority queue + cache
-- RabbitMQ — async processing
-- Qdrant — similar ticket search
-- Neo4j (optional) — ticket relations graph
+## Идея проекта
 
-## Idea
-Tickets are created via API.
-Priority is calculated asynchronously.
-Queue is stored in Redis.
-Similar tickets are found using vector search.
+Проект моделирует сценарий службы поддержки:
 
-## MVP Features
-- Create ticket
-- Get ticket
-- Get ticket position in queue
-- Find similar tickets
+* пользователи создают тикеты;
+* тикеты попадают в очередь;
+* воркер асинхронно обрабатывает их;
+* система умеет находить похожие тикеты по смыслу.
+
+---
+
+## 🏗 Архитектура
+
+```
+Client (Swagger / HTTP)
+        │
+        ▼
+FastAPI (API слой)
+        │
+        ├── PostgreSQL — хранение тикетов
+        ├── Redis — очередь и кэш
+        ├── RabbitMQ — события обработки
+        └── Qdrant — векторный поиск похожих тикетов
+                     ▲
+                     │
+                Worker (background)
+```
+
+---
+
+## 🧠 Используемые технологии
+
+| Компонент          | Назначение                             |
+| ------------------ | -------------------------------------- |
+| **FastAPI**        | HTTP API и Swagger UI                  |
+| **PostgreSQL**     | Основная реляционная БД                |
+| **Redis**          | Очередь активных тикетов и кэш         |
+| **RabbitMQ**       | Брокер сообщений                       |
+| **Qdrant**         | Векторная БД для семантического поиска |
+| **SQLAlchemy**     | ORM                                    |
+| **Docker Compose** | Поднятие инфраструктуры                |
+
+---
+
+## 📂 Структура проекта
+
+```
+smart_queue/
+├── app/
+│   ├── api/
+│   │   ├── main.py        # Точка входа FastAPI
+│   │   └── tickets.py     # Эндпоинты тикетов
+│   ├── db/
+│   │   ├── postgres.py    # PostgreSQL
+│   │   ├── redis.py       # Redis
+│   │   └── qdrant.py      # Qdrant
+│   ├── models/
+│   │   └── ticket.py      # SQLAlchemy модель
+│   ├── worker/
+│   │   └── worker.py      # Асинхронный воркер
+│   └── utils/
+│       └── embeddings.py  # Простейшая векторизация текста
+├── docker-compose.yml
+├── requirements.txt
+└── README.md
+```
+
+---
+
+## 🚀 Запуск проекта
+
+### 1️⃣ Поднять инфраструктуру
+
+```bash
+docker compose up -d
+```
+
+Поднимаются:
+
+* PostgreSQL
+* Redis
+* RabbitMQ
+* Qdrant
+
+---
+
+### 2️⃣ Установить зависимости
+
+```bash
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+---
+
+### 3️⃣ Запустить API
+
+```bash
+uvicorn app.api.main:app --reload
+```
+
+Swagger будет доступен по адресу:
+
+```
+http://localhost:8000/docs
+```
+
+---
+
+### 4️⃣ Запустить воркер
+
+В отдельном терминале:
+
+```bash
+python -m app.worker.worker
+```
+
+---
+
+## 🔌 Основные API эндпоинты
+
+### ➕ Создать тикет
+
+`POST /tickets/`
+
+Параметры:
+
+* `title`
+* `description`
+
+Тикет сохраняется в PostgreSQL и добавляется в очередь Redis.
+
+---
+
+### 📄 Получить тикет
+
+`GET /tickets/{ticket_id}`
+
+Используется Redis-кэш (если доступен), иначе PostgreSQL.
+
+---
+
+### 📊 Позиция тикета в очереди
+
+`GET /tickets/{ticket_id}/position`
+
+Возвращает позицию тикета в Redis Sorted Set.
+
+---
+
+### 🔍 Похожие тикеты
+
+`GET /tickets/{ticket_id}/similar`
+
+Использует Qdrant для поиска тикетов с похожим смыслом описания.
+
+---
+
+## 🧵 Асинхронная обработка
+
+После создания тикета:
+
+1. API отправляет событие в RabbitMQ
+2. Worker получает сообщение
+3. Генерирует вектор текста
+4. Индексирует тикет в Qdrant
+5. Присваивает приоритет
+
+---
+
+## 🎓 Учебная ценность проекта
+
+Проект демонстрирует:
+
+* работу с несколькими типами БД
+* асинхронную архитектуру
+* очереди и брокеры сообщений
+* кэширование
+* основы семантического поиска

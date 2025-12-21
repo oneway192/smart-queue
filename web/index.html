@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Smart Queue UI</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: auto;
+            padding: 20px;
+        }
+
+        h2 {
+            margin-top: 40px;
+        }
+
+        input,
+        textarea,
+        button {
+            width: 100%;
+            margin: 5px 0;
+            padding: 8px;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        pre {
+            background: #f4f4f4;
+            padding: 10px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Smart Queue — Web UI</h1>
+
+    <!-- CREATE TICKET -->
+    <h2>➕ Создать тикет</h2>
+    <input id="title" placeholder="Title">
+    <textarea id="description" placeholder="Description"></textarea>
+    <button onclick="createTicket()">Создать</button>
+
+    <!-- GET TICKET -->
+    <h2>📄 Получить тикет</h2>
+    <input id="getId" placeholder="Ticket ID">
+    <button onclick="getTicket()">Получить</button>
+
+    <!-- POSITION -->
+    <h2>📊 Позиция в очереди</h2>
+    <input id="posId" placeholder="Ticket ID">
+    <button onclick="getPosition()">Показать</button>
+
+    <!-- SIMILAR -->
+    <h2>🔍 Похожие тикеты</h2>
+    <input id="simId" placeholder="Ticket ID">
+    <button onclick="getSimilar()">Найти похожие</button>
+
+    <h2>📤 Ответ сервера</h2>
+    <pre id="output"></pre>
+
+    <script>
+        const API = "http://localhost:8000";
+
+        function show(data) {
+            document.getElementById("output").textContent =
+                JSON.stringify(data, null, 2);
+        }
+
+        function clearInputs(...ids) {
+            ids.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = "";
+            });
+        }
+
+        async function createTicket() {
+            const title = document.getElementById("title").value;
+            const description = document.getElementById("description").value;
+
+            const res = await fetch(`${API}/tickets/`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title, description })
+            });
+
+            show(await res.json());
+            clearInputs("title", "description");
+        }
+
+        async function getTicket() {
+            const id = document.getElementById("getId").value;
+            const res = await fetch(`${API}/tickets/${id}`);
+            show(await res.json());
+            clearInputs("getId");
+        }
+
+        async function getPosition() {
+            const id = document.getElementById("posId").value;
+            const res = await fetch(`${API}/tickets/${id}/position`);
+            show(await res.json());
+            clearInputs("posId");
+        }
+
+        async function getSimilar() {
+            const id = document.getElementById("simId").value;
+            const res = await fetch(`${API}/tickets/${id}/similar`);
+            show(await res.json());
+            clearInputs("simId");
+        }
+    </script>
+
+</body>
+
+</html>

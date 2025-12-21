@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+sqlalchemy
+psycopg2-binary
+python-dotenv
+redis
+pika
+qdrant-client==1.11.0
+neo4j
+pymongo
