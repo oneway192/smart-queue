@@ -1,25 +1,26 @@
 # Smart Queue
 
-Очередь задач (тикетов) с API на FastAPI, обработчиком событий в фоне и несколькими сервисами хранения: Postgres, Redis, MongoDB, Qdrant и Neo4j. Коммуникация между API и воркером идет через RabbitMQ.
+Очередь задач (тикетов) с API на FastAPI, фоновой обработкой и несколькими сервисами хранения: Postgres, Redis, MongoDB, Qdrant и Neo4j. Коммуникация между API и воркером идет через RabbitMQ.
 
 ## Идея
 - API принимает тикеты, сохраняет их в Postgres и кладет в очередь RabbitMQ.
-- Воркер забирает события из очереди, рассчитывает приоритет, пишет в Redis (активная очередь), индексирует в Qdrant, логирует события в MongoDB и создает связи похожести в Neo4j.
-- Клиент может получать тикет, позицию в очереди и похожие тикеты.
+- Воркер забирает события, рассчитывает приоритет, пишет в Redis (активная очередь), индексирует в Qdrant, логирует события в MongoDB и создает связи похожести в Neo4j.
+- Клиент может получать тикет, позицию в очереди, похожие тикеты, события и связи.
 
 ## Технологии
 - FastAPI + Uvicorn
 - SQLAlchemy + PostgreSQL
-- Redis (sorted sets) для очереди
+- Redis (sorted sets) для очереди/кэша
 - RabbitMQ для обмена событиями
-- Qdrant для поиска похожих тикетов
-- MongoDB для логов событий
+- Qdrant для поиска похожих
+- MongoDB для лога событий
 - Neo4j для графа похожести
 - python-dotenv для конфигурации через `.env`
+- Pytest для автотестов
 
 ## Архитектура
 ```
-Client (HTTP/Swagger)
+Client (HTTP/Swagger/UI)
         |
         v
 FastAPI (app/api)
@@ -40,7 +41,7 @@ FastAPI (app/api)
 app/
   api/
     main.py        # запуск FastAPI, init_db/init_qdrant
-    tickets.py     # эндпоинты тикетов
+    tickets.py     # эндпоинты тикетов, похожие, события, граф
     schemas.py     # Pydantic-схемы
   db/
     postgres.py    # Postgres (SQLAlchemy engine/session)
@@ -60,6 +61,11 @@ app/
 scripts/
   run_api.py       # запуск uvicorn app.api.main:app
   check_services.py# проверка доступности сервисов через .env
+web/
+  index.html       # простое UI для ручных запросов
+tests/
+  conftest.py      # фейковые зависимости (Postgres/Redis/RabbitMQ/Mongo/Qdrant/Neo4j)
+  test_tickets_api.py # тесты API/очереди/событий/графа
 .env.example       # пример настроек
 ```
 
@@ -72,7 +78,7 @@ scripts/
 - `NEO4J_HOST`, `NEO4J_PORT`, `NEO4J_USER`, `NEO4J_PASSWORD`
 - `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_QUEUE`
 
-Если Qdrant временно недоступен, можно закомментировать вызов `init_qdrant()` в `app/api/main.py` или обернуть его в try/except, чтобы API стартовал.
+Если Qdrant временно недоступен, оставьте `init_qdrant()` закомментированным или оберните в try/except в `app/api/main.py`, чтобы API стартовал.
 
 ## Запуск
 1) Установка зависимостей:
@@ -90,7 +96,7 @@ python scripts/check_services.py
 python scripts/run_api.py
 ```
 Swagger: http://127.0.0.1:8000/docs
-UI: http://localhost:8000/
+UI: http://127.0.0.1:8000/ (index.html)
 4) Запуск воркера:
 ```
 python -m app.worker.worker
@@ -101,4 +107,16 @@ python -m app.worker.worker
 - `GET /tickets/{ticket_id}` — получить тикет; сначала ищет в Redis, затем в Postgres.
 - `GET /tickets/{ticket_id}/position` — позиция тикета в очереди (Redis sorted set).
 - `GET /tickets/{ticket_id}/similar` — похожие тикеты через Qdrant; создает связи в Neo4j.
+- `GET /tickets/{ticket_id}/events` — события из MongoDB по тикету.
+- `GET /tickets/{ticket_id}/graph` — связанные тикеты из Neo4j (SIMILAR).
 
+## Тесты
+Тесты используют pytest и фейковые зависимости — реальные сервисы не требуются.
+```
+pip install pytest
+python -m pytest -q
+```
+`tests/conftest.py` подменяет Postgres/Redis/RabbitMQ/Mongo/Qdrant/Neo4j фейками; есть пропущенный тест-заглушка для реальной интеграции Qdrant.
+
+## Примечания
+- При недоступном Qdrant все функции, завязанные на него, будут падать; остальные сервисы (Postgres/Redis/RabbitMQ/Mongo/Neo4j) продолжат работать.

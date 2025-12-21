@@ -33,19 +33,23 @@ def callback(ch, method, properties, body):
     text = f"{title} {description}"
     vector = text_to_vector(text)
 
-    qdrant.upsert(
-        collection_name=COLLECTION_NAME,
-        points=[
-            {
-                "id": ticket_id,
-                "vector": vector,
-                "payload": {
-                    "title": title,
-                    "description": description
+    # Пишем в Qdrant; если коллекции нет или сервис недоступен — не падаем
+    try:
+        qdrant.upsert(
+            collection_name=COLLECTION_NAME,
+            points=[
+                {
+                    "id": ticket_id,
+                    "vector": vector,
+                    "payload": {
+                        "title": title,
+                        "description": description
+                    }
                 }
-            }
-        ]
-    )
+            ]
+        )
+    except Exception as exc:
+        print(f"[WARN] Qdrant upsert skipped: {exc}")
 
     events_collection.insert_one({
         "ticket_id": ticket_id,

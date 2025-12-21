@@ -1,37 +1,30 @@
 from fastapi import APIRouter
-from sqlalchemy.orm import Session
 from app.db.postgres import SessionLocal
 from app.db.models import Ticket
-from app.api.schemas import TicketCreate
+from app.api.schemas import TicketCreate, TicketOut
 from app.db.redis import redis_client
 from app.mq.rabbit import get_channel, RABBITMQ_QUEUE
 import json
 from app.db.qdrant import qdrant, COLLECTION_NAME
 from app.utils.vectorizer import text_to_vector
-from qdrant_client.http import models
-from app.api.schemas import TicketOut
 from app.db.mongo import events_collection
 from app.db.neo4j import driver
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
+
 @router.post("/", response_model=TicketOut)
 def create_ticket(ticket: TicketCreate):
     db = SessionLocal()
 
-    # 1️⃣ создаём объект БД
     new_ticket = Ticket(
         title=ticket.title,
         description=ticket.description
     )
 
-    # 2️⃣ сохраняем
     db.add(new_ticket)
     db.commit()
-    db.refresh(new_ticket)  # ← ВАЖНО: теперь есть new_ticket.id
-
-    # 3️⃣ отправляем событие
-    from app.mq.rabbit import get_channel
+    db.refresh(new_ticket)
 
     channel = get_channel()
     channel.basic_publish(
@@ -76,6 +69,7 @@ def get_ticket(ticket_id: int):
 
     return {"source": "postgres", "ticket": ticket_data}
 
+
 @router.get("/{ticket_id}/position")
 def get_ticket_position(ticket_id: int):
     rank = redis_client.zrevrank("queue:active", str(ticket_id))
@@ -83,6 +77,7 @@ def get_ticket_position(ticket_id: int):
         return {"error": "Ticket not in queue"}
 
     return {"ticket_id": ticket_id, "position": rank + 1}
+
 
 @router.get("/{ticket_id}/similar")
 def similar_tickets(ticket_id: int):
@@ -111,7 +106,6 @@ def similar_tickets(ticket_id: int):
             if str(r.id) == str(ticket_id):
                 continue
 
-            # Запись связи в Neo4j
             session.run(
                 """
                 MERGE (t1:Ticket {id: $id1})
@@ -147,9 +141,6 @@ def ticket_events(ticket_id: int):
 
 @router.get("/{ticket_id}/graph")
 def ticket_graph(ticket_id: int):
-    """
-    Возвращает связанные тикеты из Neo4j (ребра SIMILAR).
-    """
     with driver.session() as session:
         result = session.run(
             """
